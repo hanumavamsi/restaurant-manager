@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Layout" ADD COLUMN "doorRotation" INTEGER DEFAULT 0;
+ALTER TABLE "Layout" ADD COLUMN "doorX" REAL;
+ALTER TABLE "Layout" ADD COLUMN "doorY" REAL;

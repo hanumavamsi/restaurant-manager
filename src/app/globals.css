@@ -1,26 +1,99 @@
 @import "tailwindcss";
 
+/*
+  Warm hospitality design system.
+  - Warm cream/stone surfaces instead of cool grays.
+  - Deep wine accent (brand/primary actions), terracotta for "occupied".
+  - Status colors are the ONLY saturated thing on the floor canvas itself
+    (spec §7) — chrome around it (toolbar, sidebar, cards) stays in this
+    warm-neutral system so status still reads in under two seconds.
+*/
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Surfaces */
+  --color-canvas: #faf7f2;       /* page background */
+  --color-surface: #ffffff;      /* cards, panels */
+  --color-surface-sunken: #f3efe7; /* canvas floor, subtle wells */
+  --color-border: #e7e0d4;
+  --color-border-strong: #d8cfbd;
+
+  /* Ink */
+  --color-ink: #2b2622;
+  --color-ink-muted: #6b6357;
+  --color-ink-faint: #9c9384;
+
+  /* Brand */
+  --color-brand: #7a2e2e;        /* deep wine — primary actions, headers */
+  --color-brand-strong: #5e2222;
+  --color-brand-soft: #f3e6e2;
+
+  /* Status palette (validated for WCAG contrast against its own fill and
+     against --color-surface-sunken; see design notes in statusColors.ts) */
+  --status-free-fill: #eef2ea;
+  --status-free-border: #5c7a58;
+  --status-held-fill: #fbf0d9;
+  --status-held-border: #a56a12;
+  --status-occupied-fill: #f5e6e0;
+  --status-occupied-border: #9a4a35;
+  --status-locked-fill: #edebe6;
+  --status-locked-border: #7d7669;
+
+  /* Semantic feedback (toasts, errors) */
+  --color-danger: #b3261e;
+  --color-danger-soft: #fbe9e7;
+  --color-success: #3f6b3f;
+  --color-success-soft: #e9f2e7;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --color-canvas: var(--color-canvas);
+  --color-surface: var(--color-surface);
+  --color-surface-sunken: var(--color-surface-sunken);
+  --color-border: var(--color-border);
+  --color-border-strong: var(--color-border-strong);
+  --color-ink: var(--color-ink);
+  --color-ink-muted: var(--color-ink-muted);
+  --color-ink-faint: var(--color-ink-faint);
+  --color-brand: var(--color-brand);
+  --color-brand-strong: var(--color-brand-strong);
+  --color-brand-soft: var(--color-brand-soft);
+  --color-danger: var(--color-danger);
+  --color-danger-soft: var(--color-danger-soft);
+  --color-success: var(--color-success);
+  --color-success-soft: var(--color-success-soft);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+  font-feature-settings: "ss01" 1;
+}
+
+.tabular-nums {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulse-slow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+.animate-pulse-slow {
+  animation: pulse-slow 1.8s ease-in-out infinite;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in {
+  animation: fade-in 0.18s ease-out;
 }

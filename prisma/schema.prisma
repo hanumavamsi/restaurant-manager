@@ -1,0 +1,148 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+// ─── Floor ────────────────────────────────────────────────
+
+// A saved floor plan. Exactly one Layout has isActive: true at a time — that
+// is the one /floor reads and writes (status taps, seating, combos). The
+// admin can create additional layouts (e.g. "Weekend Patio Open") and
+// switch which one is active; only one is ever live.
+model Layout {
+  id        String   @id @default(cuid())
+  name      String
+  isActive  Boolean  @default(false)
+  gridSize  Int      @default(20) // px per grid cell, shown as a visual guide
+  // Entry door marker — a single fixed reference point per layout so staff
+  // can orient the floor plan at a glance. Null until the admin places one;
+  // nullable rather than a separate model since a layout has at most one.
+  doorX        Float?
+  doorY        Float?
+  doorRotation Int?   @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tables Table[]
+  combos Combo[]
+
+  @@index([isActive])
+}
+
+model Table {
+  id        String  @id @default(cuid())
+  layoutId  String
+  code      String                    // unique within a layout, not globally
+  minCap    Int     @default(1)
+  maxCap    Int
+  zone      String  @default("Main") // Main | Patio | Private
+  movable   Boolean @default(false)  // can it be pushed to form a combo
+
+  // Geometry — units are pixels on a fixed 1200x800 canvas
+  x         Float
+  y         Float
+  width     Float   @default(90)
+  height    Float   @default(90)
+  rotation  Int     @default(0)      // degrees, 0-359, snapped to 15
+  shape     String  @default("rect") // rect | round
+
+  status    String  @default("FREE") // FREE | HELD | OCCUPIED | LOCKED
+
+  layout       Layout        @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  assignments  Assignment[]
+  comboMembers ComboMember[]
+
+  @@unique([layoutId, code])
+  @@index([status])
+  @@index([layoutId])
+}
+
+// A combo is a *declared* valid arrangement, curated by the manager once.
+// Never compute capacity as sum(members) — the junction seat is usually lost,
+// and not every physically adjacent pair can actually be joined.
+model Combo {
+  id           String  @id @default(cuid())
+  layoutId     String
+  name         String                  // "T4 + T5"
+  effectiveCap Int                     // manager types the real number
+  setupMinutes Int     @default(4)     // time to physically push tables together
+  isActive     Boolean @default(false)
+
+  layout      Layout        @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  members     ComboMember[]
+  assignments Assignment[]
+
+  @@index([layoutId])
+}
+
+model ComboMember {
+  id      String @id @default(cuid())
+  comboId String
+  tableId String
+  combo   Combo  @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  table   Table  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([comboId, tableId])
+}
+
+// ─── Waitlist ─────────────────────────────────────────────
+
+model Party {
+  id          String   @id @default(cuid())
+  publicId    String   @unique          // short nanoid used in the status URL
+  name        String
+  phone       String
+  size        Int
+  preference  String?                   // "Patio" | "Indoor" | null
+  note        String?
+
+  status      String   @default("WAITING") // WAITING | NOTIFIED | SEATED | NO_SHOW | CANCELLED
+  joinedAt    DateTime @default(now())
+  notifiedAt  DateTime?
+  seatedAt    DateTime?
+  releasedAt  DateTime?
+  quotedMins  Int                          // estimate shown at join time
+  noShowCount Int      @default(0)
+
+  // The unit HELD for this party while NOTIFIED (exactly one set, or neither
+  // if notified with no unit pre-selected). Lets "Seated"/no-show act on the
+  // right unit instead of sweeping every HELD table on the floor, which
+  // breaks the moment two parties are notified at once.
+  heldTableId String?
+  heldComboId String?
+
+  assignments   Assignment[]
+  notifications Notification[]
+
+  @@index([status, joinedAt])
+}
+
+// The link between a party and whatever it was seated at.
+// Exactly one of tableId / comboId is set.
+model Assignment {
+  id         String   @id @default(cuid())
+  partyId    String
+  tableId    String?
+  comboId    String?
+  seatedAt   DateTime @default(now())
+  releasedAt DateTime?
+
+  party Party  @relation(fields: [partyId], references: [id])
+  table Table? @relation(fields: [tableId], references: [id])
+  combo Combo? @relation(fields: [comboId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  partyId   String
+  channel   String   // MOCK | WHATSAPP | VOICE | SMS
+  status    String   // SENT | FAILED
+  detail    String?
+  createdAt DateTime @default(now())
+  party     Party    @relation(fields: [partyId], references: [id])
+}
