@@ -49,6 +49,7 @@ Staff PIN defaults to `1234` — set `STAFF_PIN` in `.env` to change it.
 | Value | Behaviour |
 |---|---|
 | `mock` (default) | Logs to the server console. **Never texts anyone.** |
+| `msg91` | Real SMS via MSG91 |
 | `gupshup` | Real WhatsApp via Gupshup |
 | `interakt` | Real WhatsApp via Interakt (template-only) |
 
@@ -60,50 +61,53 @@ Real sends get one retry, an 8s timeout (a hung provider must never block the
 host stand), and **every attempt** is recorded — so `/history` can show a guest
 was never actually reached, not just the final outcome.
 
-### Going live on WhatsApp
+### Going live with SMS (MSG91)
 
-Both providers sit on the same Meta plumbing, so all three of these are needed
-either way:
+SMS skips WhatsApp's Meta requirements entirely — no dedicated number, no
+business verification, no message-template review by Meta. India does require
+**DLT registration** (TRAI's sender-ID and template registry), but that's a form
+and a day or two rather than document review.
 
-1. **A dedicated phone number.** It cannot be one already active on the normal
-   WhatsApp or WhatsApp Business app — registering it for the API takes it over.
-2. **A verified Meta Business account.** Verification (GST/incorporation docs)
-   takes a few days. You can message a handful of test numbers before it clears,
-   but not real guests at volume.
-3. **An approved message template** — the piece that lets you message someone
-   who has never messaged you.
-
-Then fill in `.env` (keys listed in [`.env.example`](./.env.example)):
+1. Sign up at [msg91.com](https://msg91.com) and copy your **Auth Key**.
+2. Register your **sender ID** (6 letters, e.g. `HANUMA`) and your message
+   template on the DLT portal. MSG91's dashboard walks through this.
+3. Create the flow/template in MSG91 and copy its **template ID**.
+4. Fill in `.env` and restart:
 
 ```bash
-NOTIFY_DRIVER="gupshup"
-GUPSHUP_API_KEY="..."            # Dashboard → profile → API key
-GUPSHUP_SOURCE_NUMBER="9198..."  # your WA number, E.164, no +
-GUPSHUP_APP_NAME="..."           # app name exactly as created
-GUPSHUP_TEMPLATE_ID="..."        # from the app's Templates tab, once approved
+NOTIFY_DRIVER="msg91"
+MSG91_AUTH_KEY="..."
+MSG91_TEMPLATE_ID="..."
 ```
 
-Interakt is the same shape but wants the template **name** rather than an ID
-(`INTERAKT_API_KEY`, `INTERAKT_TEMPLATE_NAME`, `INTERAKT_TEMPLATE_LANG`).
+The message text lives in your DLT-approved template on MSG91's side — the app
+sends `name` and `message` as variables to fill it, so a template written like
+`Hi ##name##, ##message##` works. **The template text is fixed at registration**,
+so every notification the app sends reads the same way unless you register
+additional templates.
 
-**The template.** The code sends two variables — guest name, then message body
-— so register a **Utility** template with two placeholders in that order:
+MSG91 returns HTTP 200 even when it rejects a send, so the driver inspects the
+response body — a rejection is recorded as FAILED, never as a delivered message.
 
-```
-Hi {{1}}, {{2}}
-```
+### Going live on WhatsApp instead
 
-If Meta rejects it (a fully-variable body sometimes is), use a specific body
-with one placeholder instead — that needs a small change to the driver.
+Gupshup and Interakt sit on the same Meta plumbing, so both need a dedicated
+phone number (one not already on the WhatsApp app — API registration takes it
+over), a **verified Meta Business account** (GST/incorporation docs, a few
+days), and a Meta-**approved template**. The drivers send two variables — guest
+name, then message — so register a **Utility** template as `Hi {{1}}, {{2}}`.
 
-**Testing without any of this:** Gupshup's sandbox works with no template at
-all. Message their sandbox number from your phone to open the 24-hour window,
-set the three non-template vars, and real messages arrive. That's exactly the
-path the code takes when `GUPSHUP_TEMPLATE_ID` is unset.
+Keys are in [`.env.example`](./.env.example). Gupshup wants a template **ID**,
+Interakt the template **name**. Gupshup's sandbox works with no template at all
+for testing — message it from your phone first to open the 24-hour window; that
+is the path taken when `GUPSHUP_TEMPLATE_ID` is unset. It only reaches numbers
+that messaged it recently, so it is a demo tool, not a soft launch.
 
-**Verifying it's live:** the "Demo notify" badge disappears, `/checklist` turns
-green for notifications, and `Notification` rows record the provider's response
-verbatim — including Meta's exact rejection reason if a send is refused.
+### Verifying any driver is live
+
+The "Demo notify" badge disappears, `/checklist` turns green for notifications,
+and `Notification` rows record the provider's response verbatim — including the
+exact rejection reason if a send is refused.
 
 ## Guest link recovery
 

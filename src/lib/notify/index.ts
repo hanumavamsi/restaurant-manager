@@ -124,6 +124,71 @@ export const interaktNotifier: Notifier = {
   },
 };
 
+// ─── MSG91 (SMS) ──────────────────────────────────────────
+// Docs: https://docs.msg91.com/reference/send-sms
+//
+// SMS avoids WhatsApp's Meta gauntlet entirely — no dedicated number, no
+// business verification, no message template review. India still requires DLT
+// registration (TRAI's sender-ID/template registry), but that's a form and a
+// day or two rather than document review.
+//
+// The DLT-approved template still lives on MSG91's side, so we don't send the
+// message body — we send *variables* that fill their registered template. Our
+// caller-supplied `message` therefore can't change what the guest reads; the
+// template text is fixed at registration. We pass it as a variable anyway so
+// a template written as ##name## / ##message## works, and callers that only
+// need the standard alert get the right text either way.
+const MSG91_ENDPOINT = "https://control.msg91.com/api/v5/flow/";
+
+export const msg91Notifier: Notifier = {
+  channel: "SMS",
+  async notify(party, message) {
+    const authKey = process.env.MSG91_AUTH_KEY;
+    const templateId = process.env.MSG91_TEMPLATE_ID;
+
+    if (!authKey || !templateId) {
+      return {
+        ok: false,
+        detail: "msg91 not configured (need MSG91_AUTH_KEY, MSG91_TEMPLATE_ID)",
+      };
+    }
+
+    const payload = {
+      template_id: templateId,
+      short_url: "0",
+      recipients: [
+        {
+          mobiles: toE164(party.phone),
+          name: party.name,
+          message,
+        },
+      ],
+    };
+
+    const result = await postToProvider(
+      MSG91_ENDPOINT,
+      { authkey: authKey, "Content-Type": "application/json" },
+      JSON.stringify(payload),
+    );
+
+    // MSG91 answers 200 with {"type":"error","message":"..."} on failure, so a
+    // transport-level OK is not proof the SMS was accepted. Without this check
+    // a rejected send would be recorded as SENT and the history view would
+    // claim the guest was reached.
+    if (result.ok && result.detail) {
+      try {
+        const json = JSON.parse(result.detail);
+        if (json.type === "error") {
+          return { ok: false, detail: `msg91 rejected: ${json.message ?? result.detail}` };
+        }
+      } catch {
+        // non-JSON 200 — treat as success, same as any other provider
+      }
+    }
+    return result;
+  },
+};
+
 /**
  * One HTTP attempt with a hard timeout. A hung provider must never hold a
  * seat/notify request open — the guest-facing action already committed to the
@@ -148,7 +213,7 @@ async function postToProvider(
     let providerRef: string | undefined;
     try {
       const json = JSON.parse(text);
-      providerRef = json.messageId ?? json.id ?? json.result?.id ?? undefined;
+      providerRef = json.messageId ?? json.id ?? json.result?.id ?? json.request_id ?? undefined;
     } catch {
       // non-JSON success body is fine; we just don't get a ref
     }
@@ -167,6 +232,8 @@ function resolveNotifier(): Notifier {
       return gupshupNotifier;
     case "interakt":
       return interaktNotifier;
+    case "msg91":
+      return msg91Notifier;
     default:
       return mockNotifier;
   }
