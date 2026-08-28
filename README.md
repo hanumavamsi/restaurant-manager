@@ -49,9 +49,10 @@ Staff PIN defaults to `1234` — set `STAFF_PIN` in `.env` to change it.
 | Value | Behaviour |
 |---|---|
 | `mock` (default) | Logs to the server console. **Never texts anyone.** |
-| `msg91` | Real SMS via MSG91 |
-| `gupshup` | Real WhatsApp via Gupshup |
-| `interakt` | Real WhatsApp via Interakt (template-only) |
+| `meta` | WhatsApp direct from Meta — no reseller fee |
+| `msg91` | SMS via MSG91 (needs Indian DLT registration) |
+| `gupshup` | WhatsApp via Gupshup |
+| `interakt` | WhatsApp via Interakt (template-only) |
 
 While the driver is `mock`, `/floor` shows a **"Demo notify — guests aren't
 texted"** badge and `/checklist` flags it. A waitlist that silently fails to
@@ -60,6 +61,47 @@ notify is worse than no waitlist, so this state is never hidden.
 Real sends get one retry, an 8s timeout (a hung provider must never block the
 host stand), and **every attempt** is recorded — so `/history` can show a guest
 was never actually reached, not just the final outcome.
+
+### Going live with WhatsApp (Meta Cloud API)
+
+Direct from Meta — no reseller, no monthly fee, no per-message markup, and no
+Indian DLT registration (that's a TRAI rule for SMS/voice, not WhatsApp). You
+configure the Meta app yourself instead of using a vendor dashboard.
+
+1. **A dedicated phone number.** It cannot be active on the regular WhatsApp or
+   WhatsApp Business app — registering it takes it over.
+2. At [developers.facebook.com](https://developers.facebook.com) create an app
+   (type **Business**) and add the **WhatsApp** product.
+3. Under **WhatsApp → API Setup**, add and verify your number, then copy the
+   **Phone number ID** (a numeric id, *not* the phone number itself).
+4. Create a **System User** token under Business Settings with the
+   `whatsapp_business_messaging` permission. The token shown on the API Setup
+   page expires in 24 hours — fine for a first test, useless in production.
+5. **Business verification** (PAN / incorporation docs) lifts you off the test
+   allow-list so you can message real guests. Meta accepts a sole
+   proprietorship; this is materially lighter than DLT.
+6. Submit a **Utility** template with two body placeholders, in this order —
+   the driver sends guest name, then message:
+
+   ```
+   Hi {{1}}, {{2}}
+   ```
+
+7. Fill in `.env` and restart:
+
+```bash
+NOTIFY_DRIVER="meta"
+META_ACCESS_TOKEN="..."      # System User token
+META_PHONE_NUMBER_ID="..."   # numeric id from API Setup
+META_TEMPLATE_NAME="..."     # once approved
+```
+
+**Testing before verification:** add your own number as a test recipient in the
+dashboard and leave `META_TEMPLATE_NAME` unset — the driver then sends plain
+text, which works for allow-listed numbers. Real guests need the template.
+
+If Meta rejects `Hi {{1}}, {{2}}` (a fully-variable body sometimes is), use a
+fixed body with one placeholder; that needs a small driver change.
 
 ### Going live with SMS (MSG91)
 
@@ -89,19 +131,14 @@ additional templates.
 MSG91 returns HTTP 200 even when it rejects a send, so the driver inspects the
 response body — a rejection is recorded as FAILED, never as a delivered message.
 
-### Going live on WhatsApp instead
+### Gupshup / Interakt
 
-Gupshup and Interakt sit on the same Meta plumbing, so both need a dedicated
-phone number (one not already on the WhatsApp app — API registration takes it
-over), a **verified Meta Business account** (GST/incorporation docs, a few
-days), and a Meta-**approved template**. The drivers send two variables — guest
-name, then message — so register a **Utility** template as `Hi {{1}}, {{2}}`.
-
-Keys are in [`.env.example`](./.env.example). Gupshup wants a template **ID**,
-Interakt the template **name**. Gupshup's sandbox works with no template at all
-for testing — message it from your phone first to open the 24-hour window; that
-is the path taken when `GUPSHUP_TEMPLATE_ID` is unset. It only reaches numbers
-that messaged it recently, so it is a demo tool, not a soft launch.
+Resellers over the same Meta API — same dedicated number, verification, and
+template requirements, plus a monthly fee, in exchange for a friendlier
+dashboard. Keys are in [`.env.example`](./.env.example); Gupshup wants a
+template **ID**, Interakt the template **name**. Gupshup's sandbox sends without
+a template but only reaches numbers that messaged it in the last 24 hours, so
+it is a demo tool, not a soft launch.
 
 ### Verifying any driver is live
 

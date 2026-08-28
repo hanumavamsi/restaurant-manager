@@ -32,6 +32,92 @@ export const mockNotifier: Notifier = {
   },
 };
 
+// ─── Meta WhatsApp Cloud API (direct) ─────────────────────
+// Docs: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
+//
+// Straight to Meta with no BSP in between: no monthly fee, no per-message
+// markup, no vendor lock-in (every BSP is a wrapper over this exact API).
+// The trade is that you configure the Meta app yourself.
+//
+// Template vs text follows the same rule as the other WhatsApp drivers: a
+// plain text message only delivers inside the 24h customer-service window,
+// which a guest who just scanned the QR is not in. Set META_TEMPLATE_NAME for
+// real guests; leaving it unset uses the text path, which works for numbers
+// added as test recipients in the Meta dashboard.
+const META_API_VERSION = process.env.META_API_VERSION ?? "v21.0";
+
+export const metaCloudNotifier: Notifier = {
+  channel: "WHATSAPP",
+  async notify(party, message) {
+    const token = process.env.META_ACCESS_TOKEN;
+    const phoneNumberId = process.env.META_PHONE_NUMBER_ID;
+
+    if (!token || !phoneNumberId) {
+      return {
+        ok: false,
+        detail: "meta not configured (need META_ACCESS_TOKEN, META_PHONE_NUMBER_ID)",
+      };
+    }
+
+    const templateName = process.env.META_TEMPLATE_NAME;
+    const to = toE164(party.phone);
+
+    const payload = templateName
+      ? {
+          messaging_product: "whatsapp",
+          to,
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: process.env.META_TEMPLATE_LANG ?? "en" },
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: party.name },
+                  { type: "text", text: message },
+                ],
+              },
+            ],
+          },
+        }
+      : {
+          messaging_product: "whatsapp",
+          to,
+          type: "text",
+          text: { body: message },
+        };
+
+    const result = await postToProvider(
+      `https://graph.facebook.com/${META_API_VERSION}/${phoneNumberId}/messages`,
+      { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      JSON.stringify(payload),
+    );
+
+    // Meta returns structured errors ({error:{message,code,error_data:{details}}}).
+    // Surfacing `details` verbatim matters here: it carries the actual reason a
+    // send was refused (unapproved template, number not in the allow-list,
+    // expired token), which is what someone debugging this at the host stand
+    // needs to see in /history rather than a bare HTTP status.
+    if (!result.ok && result.detail) {
+      const jsonStart = result.detail.indexOf("{");
+      if (jsonStart !== -1) {
+        try {
+          const parsed = JSON.parse(result.detail.slice(jsonStart));
+          const e = parsed.error;
+          if (e) {
+            const reason = e.error_data?.details ?? e.message ?? "unknown error";
+            return { ok: false, detail: `meta rejected (code ${e.code}): ${reason}` };
+          }
+        } catch {
+          // truncated or non-JSON body — fall through to the raw detail
+        }
+      }
+    }
+    return result;
+  },
+};
+
 // ─── Gupshup ──────────────────────────────────────────────
 // Docs: https://docs.gupshup.io/reference/msg — the WhatsApp send is a
 // form-encoded POST to /sm/api/v1/msg with the API key in `apikey`.
@@ -213,7 +299,13 @@ async function postToProvider(
     let providerRef: string | undefined;
     try {
       const json = JSON.parse(text);
-      providerRef = json.messageId ?? json.id ?? json.result?.id ?? json.request_id ?? undefined;
+      providerRef =
+        json.messageId ??
+        json.id ??
+        json.result?.id ??
+        json.request_id ??
+        json.messages?.[0]?.id ?? // Meta Cloud API nests it here
+        undefined;
     } catch {
       // non-JSON success body is fine; we just don't get a ref
     }
@@ -228,6 +320,8 @@ async function postToProvider(
 
 function resolveNotifier(): Notifier {
   switch (process.env.NOTIFY_DRIVER) {
+    case "meta":
+      return metaCloudNotifier;
     case "gupshup":
       return gupshupNotifier;
     case "interakt":
